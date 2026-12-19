@@ -1,7 +1,7 @@
 /* Sổ Chi Tiêu - web app quản lý thu chi cá nhân, lưu dữ liệu trên máy */
 'use strict';
 
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.4.2';
 const STORE_KEY = 'chitieu.v1';
 const SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'];
 const ACC_KINDS = { bank: 'Ngân hàng', ewallet: 'Ví điện tử', cash: 'Tiền mặt', credit: 'Thẻ tín dụng' };
@@ -211,6 +211,20 @@ let D;
 function load() {
   try { D = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { D = null; }
   if (!D || !D.v) { D = defaultData(); sampleData(D); }
+  migrate();
+  save();
+}
+
+// Nâng cấp dữ liệu từ phiên bản cũ (chạy khi mở app và khi khôi phục bản sao lưu)
+function migrate() {
+  const def = defaultData();
+  D.groups = D.groups || def.groups;
+  D.categories = D.categories || def.categories;
+  D.accounts = D.accounts || def.accounts;
+  D.kids = D.kids || def.kids;
+  D.tx = D.tx || []; D.snapshots = D.snapshots || []; D.debts = D.debts || [];
+  D.settings = Object.assign({ lastBackup: null, hideSep: false }, D.settings || {});
+  D.debts.forEach((d) => { if (!Array.isArray(d.payments)) d.payments = []; });
   if (!D.settings.noSavingCat) {
     // Gửi tiết kiệm là chuyển tiền sang đầu tư, không phải chi tiêu
     const used = D.tx.some((t) => t.catId === 'guitk');
@@ -238,9 +252,7 @@ function load() {
     D.snapshots.forEach((x) => ids.forEach((id) => delete x.balances[id]));
     D.settings.vangRemoved = true;
   }
-  let changed = false;
-  D.categories.forEach((c) => { if (c.icon === undefined) { c.icon = CAT_ICONS[c.id] || guessIcon(c.name) || ''; changed = true; } });
-  save();
+  D.categories.forEach((c) => { if (c.icon === undefined) c.icon = CAT_ICONS[c.id] || guessIcon(c.name) || ''; });
 }
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(D)); }
@@ -1084,7 +1096,10 @@ function restoreFromFile(file) {
       const p = JSON.parse(r.result);
       if (p.app !== 'so-chi-tieu' || !p.data || !p.data.v) throw new Error('bad');
       if (!confirm(`Khôi phục bản sao lưu ngày ${new Date(p.exportedAt).toLocaleString('vi-VN')}? Dữ liệu hiện tại trên máy sẽ bị thay thế.`)) return;
-      D = p.data; save(); render(); toast('Đã khôi phục ' + D.tx.length + ' khoản');
+      const lastBackup = D.settings.lastBackup;
+      D = p.data; migrate();
+      D.settings.lastBackup = Math.max(lastBackup || 0, D.settings.lastBackup || 0) || null;
+      save(); render(); toast('Đã khôi phục ' + D.tx.length + ' khoản');
     } catch (e) { alert('File không đúng định dạng sao lưu của Sổ Chi Tiêu.'); }
   };
   r.readAsText(file);
