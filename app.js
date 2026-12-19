@@ -1,7 +1,7 @@
 /* Sổ Chi Tiêu - web app quản lý thu chi cá nhân, lưu dữ liệu trên máy */
 'use strict';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const STORE_KEY = 'chitieu.v1';
 const AUTO_KEY = 'chitieu.autobackup';   // bản sao lưu tự động bên trong app (ghi đè mỗi lần mở)
 const REMIND_DAYS = 10;                  // số ngày nhắc lưu bản sao lưu ra Tệp
@@ -1086,7 +1086,7 @@ async function deliverFile(blob, filename) {
   filename = filename.normalize('NFC');
   const file = new File([blob], filename, { type: blob.type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: filename }); return true; }
+    try { await navigator.share({ files: [file] }); return true; }
     catch (e) { if (e.name === 'AbortError') return false; }
   }
   // Tải xuống trực tiếp: dùng tên không dấu vì một số trình duyệt bỏ tên có dấu
