@@ -1,21 +1,16 @@
 /* Sổ Chi Tiêu - web app quản lý thu chi cá nhân, lưu dữ liệu trên máy */
 'use strict';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const STORE_KEY = 'chitieu.v1';
 const SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'];
-const ACC_KINDS = { bank: 'Ngân hàng', ewallet: 'Ví điện tử', cash: 'Tiền mặt', invest: 'Đầu tư', credit: 'Thẻ tín dụng' };
+const ACC_KINDS = { bank: 'Ngân hàng', ewallet: 'Ví điện tử', cash: 'Tiền mặt', credit: 'Thẻ tín dụng' };
 // Nhóm hiển thị trong trang Tài sản
 const ACC_SECTIONS = [
   { id: 'money', name: 'Tiền và tài khoản', kinds: ['bank', 'ewallet', 'cash'] },
-  { id: 'invest', name: 'Đầu tư', kinds: ['invest'] },
   { id: 'credit', name: 'Thẻ tín dụng', kinds: ['credit'] },
 ];
-const INVEST_DEFAULTS = [
-  { id: 'tknh', name: 'Gửi tiết kiệm', kind: 'invest' },
-  { id: 'vang', name: 'Vàng', kind: 'invest' },
-  { id: 'ck', name: 'Chứng khoán', kind: 'invest' },
-];
+
 
 /* ================= Tiện ích ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -141,7 +136,6 @@ function defaultData() {
     { id: 'vtb', name: 'Vietinbank', kind: 'bank' },
     { id: 'momo', name: 'Momo', kind: 'ewallet' },
     { id: 'cash', name: 'Tiền mặt', kind: 'cash' },
-    ...INVEST_DEFAULTS.map((a) => ({ ...a })),
     { id: 'hsbc', name: 'Thẻ tín dụng HSBC', kind: 'credit' },
   ];
   const kids = [{ id: 'k1', name: 'Củ Cải' }, { id: 'k2', name: 'Củ Lạc' }];
@@ -195,10 +189,10 @@ function sampleData(D) {
     }
   });
   const snaps = [
-    [addMonths(curYM(), -3) + '-15', { vcb: 4200, bidv: 2100, mb: 71700, vtb: 5000, momo: 12500, cash: 2000, tknh: 50000, vang: 18000, hsbc: -10000 }, ''],
-    [addMonths(curYM(), -2) + '-16', { vcb: 4800, bidv: 2400, mb: 98000, vtb: 5000, momo: 15200, cash: 1500, tknh: 50000, vang: 18500, ck: 10000, hsbc: -8600 }, 'Có tiền bố gửi'],
-    [addMonths(curYM(), -1) + '-17', { vcb: 6000, bidv: 0, mb: 91000, vtb: 4000, momo: 16400, cash: 3200, tknh: 50000, vang: 19200, ck: 9400, hsbc: -12000 }, 'Tháng ít xe'],
-    [curYM() + '-15', { vcb: 8100, bidv: 0, mb: 112000, vtb: 4000, momo: 11300, cash: 1500, tknh: 60000, vang: 19800, ck: 10600, hsbc: -13000 }, ''],
+    [addMonths(curYM(), -3) + '-15', { vcb: 4200, bidv: 2100, mb: 71700, vtb: 5000, momo: 12500, cash: 2000, hsbc: -10000 }, ''],
+    [addMonths(curYM(), -2) + '-16', { vcb: 4800, bidv: 2400, mb: 98000, vtb: 5000, momo: 15200, cash: 1500, hsbc: -8600 }, 'Có tiền bố gửi'],
+    [addMonths(curYM(), -1) + '-17', { vcb: 6000, bidv: 0, mb: 91000, vtb: 4000, momo: 16400, cash: 3200, hsbc: -12000 }, 'Tháng ít xe'],
+    [curYM() + '-15', { vcb: 8100, bidv: 0, mb: 112000, vtb: 4000, momo: 11300, cash: 1500, hsbc: -13000 }, ''],
   ].filter((s) => s[0] <= today)
     .map(([date, b, note]) => ({ id: uid(), date, balances: Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v * 1000])), note, sample: true }));
   const debts = [
@@ -211,8 +205,6 @@ function sampleData(D) {
   D.snapshots.push(...snaps);
   D.debts.push(...debts);
   D.settings.sampleLoaded = true;
-  const setCost = { tknh: 60000000, vang: 18000000, ck: 10000000 };
-  D.accounts.forEach((a) => { if (setCost[a.id] !== undefined) a.cost = setCost[a.id]; });
 }
 
 let D;
@@ -227,11 +219,18 @@ function load() {
     if (!D.categories.some((x) => x.g === 'tk')) D.groups = D.groups.filter((g) => g.id !== 'tk');
     D.settings.noSavingCat = true;
   }
-  if (!D.settings.investAdded) {
-    const at = D.accounts.findIndex((a) => a.kind === 'credit');
-    const add = INVEST_DEFAULTS.filter((x) => !D.accounts.some((a) => a.id === x.id)).map((x) => ({ ...x }));
-    D.accounts.splice(at < 0 ? D.accounts.length : at, 0, ...add);
-    D.settings.investAdded = true;
+  if (!D.settings.investRemoved) {
+    // Bỏ phần đầu tư: tài khoản đầu tư chưa có số dư thì xoá; đã có số dư thì giữ lại thành tài khoản thường để không mất số liệu
+    const inv = D.accounts.filter((a) => a.kind === 'invest');
+    for (const a of inv) {
+      const hasValue = D.snapshots.some((x) => x.balances[a.id]);
+      if (hasValue) { a.kind = 'bank'; delete a.cost; }
+      else {
+        D.accounts = D.accounts.filter((x) => x.id !== a.id);
+        D.snapshots.forEach((x) => { delete x.balances[a.id]; });
+      }
+    }
+    D.settings.investRemoved = true;
   }
   let changed = false;
   D.categories.forEach((c) => { if (c.icon === undefined) { c.icon = CAT_ICONS[c.id] || guessIcon(c.name) || ''; changed = true; } });
@@ -274,17 +273,10 @@ const sortedSnaps = () => [...D.snapshots].sort((a, b) => a.date.localeCompare(b
 const accOf = (id) => D.accounts.find((a) => a.id === id);
 const sectionOf = (id, v) => { const a = accOf(id); const k = a ? a.kind : (v < 0 ? 'credit' : 'bank'); return (ACC_SECTIONS.find((x) => x.kinds.includes(k)) || ACC_SECTIONS[0]).id; };
 function snapParts(s) {
-  const r = { money: 0, invest: 0, credit: 0 };
+  const r = { money: 0, credit: 0 };
   for (const [id, v] of Object.entries(s.balances)) r[sectionOf(id, v)] += v || 0;
   return r;
 }
-// Lãi/lỗ đầu tư theo tiền vốn anh nhập cho từng khoản
-function investPL(s) {
-  let value = 0, cost = 0;
-  for (const a of D.accounts) if (a.kind === 'invest' && a.cost && s.balances[a.id] !== undefined) { value += s.balances[a.id]; cost += a.cost; }
-  return cost ? { value, cost, pl: value - cost, pct: (value - cost) / cost } : null;
-}
-const pctStr = (x) => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace('.', ',') + '%';
 const snapTotal = (s) => Object.values(s.balances).reduce((a, b) => a + (b || 0), 0);
 const paidSum = (d) => (d.payments || []).reduce((a, p) => a + p.amount, 0);
 const remain = (d) => Math.max(0, d.amount - paidSum(d));
@@ -369,8 +361,7 @@ function pageHome() {
   <div class="card" data-tab="assets"><h2>Tổng tài sản<span class="right">Chi tiết</span></h2>
     ${last ? `<div class="row between"><div style="font-size:24px;font-weight:700">${fmt(snapTotal(last))}</div>
       ${prev ? `<div class="${snapTotal(last) - snapTotal(prev) < 0 ? 'neg' : 'pos'}" style="font-weight:600">${fmtSigned(snapTotal(last) - snapTotal(prev))}</div>` : ''}</div>
-      <div class="small muted">Cập nhật ${dmy(last.date)}${prev ? ` · so với ${dmy(prev.date)}` : ''}</div>
-      ${snapParts(last).invest ? `<div class="small" style="margin-top:4px">Trong đó đầu tư: <b>${fmt(snapParts(last).invest)}</b>${investPL(last) ? ` <span class="${investPL(last).pl < 0 ? 'neg' : 'pos'}">(${pctStr(investPL(last).pct)})</span>` : ''}</div>` : ''}`
+      <div class="small muted">Cập nhật ${dmy(last.date)}${prev ? ` · so với ${dmy(prev.date)}` : ''}</div>`
       : '<div class="muted">Chưa cập nhật số dư. Bấm để nhập số dư các tài khoản.</div>'}
     <div class="row" style="margin-top:12px;gap:16px">
       <div class="grow"><div class="small muted">Người khác nợ tôi</div><div style="font-weight:600">${fmt(dt.lend)}</div></div>
@@ -549,7 +540,7 @@ function pageReport() {
   // 3. Tổng tài sản
   const snaps = sortedSnaps();
   const sv = snaps.map(snapTotal);
-  const chart3 = snaps.length ? lineChart({ labels: snaps.map((s) => s.date.slice(5, 7) + '/' + s.date.slice(2, 4)), values: sv, tips: snaps.map((s, i) => `${dmy(s.date)}\nTổng: ${fmt(sv[i])}\nĐầu tư: ${fmt(snapParts(s).invest)}${i ? '\nThay đổi: ' + fmtSigned(sv[i] - sv[i - 1]) : ''}${s.note ? '\n' + s.note : ''}`) }) : '<div class="empty">Chưa có lần cập nhật số dư nào.</div>';
+  const chart3 = snaps.length ? lineChart({ labels: snaps.map((s) => s.date.slice(5, 7) + '/' + s.date.slice(2, 4)), values: sv, tips: snaps.map((s, i) => `${dmy(s.date)}\nTổng: ${fmt(sv[i])}${i ? '\nThay đổi: ' + fmtSigned(sv[i] - sv[i - 1]) : ''}${s.note ? '\n' + s.note : ''}`) }) : '<div class="empty">Chưa có lần cập nhật số dư nào.</div>';
   const table3 = `<table class="data"><tr><th>Ngày</th><th>Tổng</th><th>Thay đổi</th></tr>${snaps.map((s, i) => `<tr><td>${dmy(s.date)}</td><td>${num(sv[i])}</td><td class="${i && sv[i] - sv[i - 1] < 0 ? 'neg' : ''}">${i ? fmtSigned(sv[i] - sv[i - 1]).replace('đ', '') : ''}</td></tr>`).join('')}</table>`;
 
   // 4. Quảng cáo vs thu bán xe
@@ -610,25 +601,15 @@ function pageAssets() {
   const dt = debtTotals();
   const accName = (id) => (D.accounts.find((a) => a.id === id) || { name: 'Tài khoản đã xoá' }).name;
   const parts = last ? snapParts(last) : null;
-  const pl = last ? investPL(last) : null;
   const accRows = last ? ACC_SECTIONS.map((sec) => {
     const rows = Object.entries(last.balances).filter(([id, v]) => sectionOf(id, v) === sec.id)
       .sort((a, b) => D.accounts.findIndex((x) => x.id === a[0]) - D.accounts.findIndex((x) => x.id === b[0]));
     if (!rows.length) return '';
     return `<div class="acc-sec"><span>${sec.name}</span><b class="${parts[sec.id] < 0 ? 'neg' : ''}">${fmt(parts[sec.id])}</b></div>` + rows.map(([id, v]) => {
       const d = prev && prev.balances[id] !== undefined ? v - prev.balances[id] : null;
-      const a = accOf(id);
-      const costLine = a && a.kind === 'invest' && a.cost ? `<div class="small muted">Vốn ${fmt(a.cost)} · <span class="${v - a.cost < 0 ? 'neg' : 'pos'}">${v - a.cost < 0 ? 'Lỗ' : 'Lãi'} ${fmtSigned(v - a.cost)} (${pctStr((v - a.cost) / a.cost)})</span></div>` : '';
-      return `<div class="acc-row"><span class="k">${esc(accName(id))}${costLine}</span><span><span class="v ${v < 0 ? 'neg' : ''}">${fmt(v)}</span>${d ? `<div class="small ${d < 0 ? 'neg' : 'pos'}" style="text-align:right">${fmtSigned(d)}</div>` : ''}</span></div>`;
+      return `<div class="acc-row"><span class="k">${esc(accName(id))}</span><span><span class="v ${v < 0 ? 'neg' : ''}">${fmt(v)}</span>${d ? `<div class="small ${d < 0 ? 'neg' : 'pos'}" style="text-align:right">${fmtSigned(d)}</div>` : ''}</span></div>`;
     }).join('');
   }).join('') : '';
-  const plCard = pl ? `<div class="card"><h2>Hiệu quả đầu tư</h2>
-    <div class="row" style="gap:16px">
-      <div class="grow"><div class="small muted">Tiền vốn</div><div style="font-weight:600">${fmt(pl.cost)}</div></div>
-      <div class="grow"><div class="small muted">Giá trị hiện tại</div><div style="font-weight:600">${fmt(pl.value)}</div></div>
-    </div>
-    <div style="margin-top:8px;font-weight:700" class="${pl.pl < 0 ? 'neg' : 'pos'}">${pl.pl < 0 ? 'Đang lỗ' : 'Đang lãi'} ${fmtSigned(pl.pl)} (${pctStr(pl.pct)})</div>
-    <div class="small muted" style="margin-top:4px">Chỉ tính các khoản đầu tư đã nhập tiền vốn (Cài đặt › Tài khoản › Sửa).</div></div>` : '';
   const unpaid = D.debts.filter((d) => !d.paid).sort((a, b) => b.date.localeCompare(a.date));
   const paid = D.debts.filter((d) => d.paid);
   const debtRow = (d) => {
@@ -647,7 +628,6 @@ function pageAssets() {
       : '<div class="muted" style="margin-bottom:8px">Anh nhập số dư hiện có của từng tài khoản để app tính tổng tài sản.</div>'}
     <div style="margin-top:12px"><button class="btn" data-act="new-snap">Cập nhật số dư</button></div>
   </div>
-  ${plCard}
   ${snaps.length ? `<div class="section-title">Lịch sử cập nhật</div><div class="list">${[...snaps].reverse().map((s, i, arr) => {
     const p = arr[i + 1]; const d = p ? snapTotal(s) - snapTotal(p) : null;
     return `<button class="li" data-act="edit-snap" data-id="${s.id}"><span class="grow"><div>${dmy(s.date)}</div>${s.note ? `<div class="sub">${esc(s.note)}</div>` : ''}</span>
@@ -809,7 +789,7 @@ function openSnap(id) {
   openSheet(`${sheetHead(ex ? 'Sửa lần cập nhật' : 'Cập nhật số dư', '<button class="strong" id="saveSnap">Lưu</button>')}
     <div class="small muted" style="margin:0 4px 8px">Nhập số dư hiện có, đơn vị nghìn đồng. Thẻ tín dụng nhập số dư nợ (app tự trừ vào tổng).</div>
     <div class="field"><label><span>Ngày</span><input type="date" id="sdate" value="${ex ? ex.date : todayISO()}"></label></div>
-    ${ACC_SECTIONS.map((sec) => { const list = accs.filter((a) => sec.kinds.includes(a.kind)); return list.length ? `<div class="cat-group-name">${sec.name}${sec.id === 'invest' ? ' (giá trị hiện tại)' : ''}</div><div class="field list">${list.map((a) => `<label><span style="width:auto;flex:1">${esc(a.name)}${a.kind === 'credit' ? '<div class="small">dư nợ</div>' : ''}</span>
+    ${ACC_SECTIONS.map((sec) => { const list = accs.filter((a) => sec.kinds.includes(a.kind)); return list.length ? `<div class="cat-group-name">${sec.name}</div><div class="field list">${list.map((a) => `<label><span style="width:auto;flex:1">${esc(a.name)}${a.kind === 'credit' ? '<div class="small">dư nợ</div>' : ''}</span>
       <input inputmode="numeric" data-acc="${a.id}" data-credit="${a.kind === 'credit' ? 1 : ''}" value="${kStr(base[a.id] || 0)}" placeholder="0" style="max-width:45%"></label>`).join('')}</div>` : ''; }).join('')}
     <div class="field list">
       ${extraIds.map((k) => `<label><span style="width:auto;flex:1">Tài khoản đã xoá</span><input inputmode="numeric" data-acc="${k}" data-credit="${(ex.balances[k] || 0) < 0 ? 1 : ''}" value="${kStr(ex.balances[k])}" style="max-width:45%"></label>`).join('')}
@@ -1011,7 +991,7 @@ function openAccList() {
   const usedIn = (id) => D.snapshots.some((s) => s.balances[id] !== undefined);
   openSheet(`<div class="sheet-head"><button data-close>Xong</button><h3>Tài khoản, ví, thẻ</h3><span style="width:40px"></span></div>
     <div class="small muted" style="margin:0 4px 8px">Thứ tự ở đây là thứ tự hiện khi cập nhật số dư.</div>
-    <div class="list">${D.accounts.map((a, i) => `<div class="li"><span class="grow">${esc(a.name)}${a.hidden ? ' <span class="tag">Đã ngừng dùng</span>' : ''}<div class="sub">${ACC_KINDS[a.kind]}${a.kind === 'invest' && a.cost ? ' · vốn ' + fmt(a.cost) : ''}</div></span>
+    <div class="list">${D.accounts.map((a, i) => `<div class="li"><span class="grow">${esc(a.name)}${a.hidden ? ' <span class="tag">Đã ngừng dùng</span>' : ''}<div class="sub">${ACC_KINDS[a.kind]}</div></span>
       <button class="mini-btn" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Lên">↑</button>
       <button class="mini-btn" data-edit="${a.id}">Sửa</button></div>`).join('')}
       <button class="li action" id="addAcc">+ Thêm tài khoản</button></div>`, (sh) => {
@@ -1026,20 +1006,14 @@ function openAccEdit(id, used) {
     <div class="field list">
       <label><span>Tên</span><input id="aname" value="${esc(a ? a.name : '')}" placeholder="Ví dụ: Techcombank"></label>
       <label><span>Loại</span><select id="akind">${Object.entries(ACC_KINDS).map(([k, v]) => `<option value="${k}" ${a && a.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label id="costRow"><span style="width:auto;flex:1">Tiền vốn đã bỏ vào<div class="small">nghìn đồng, để tính lãi/lỗ</div></span><input id="acost" inputmode="numeric" placeholder="Không bắt buộc" value="${kStr(a && a.cost)}" style="max-width:45%"></label>
     </div>
-    <div class="small muted" id="costHelp" style="margin:0 4px 10px">Ví dụ: sổ tiết kiệm, vàng, chứng khoán, góp vốn. Khi cập nhật số dư, anh nhập giá trị hiện tại; app tự so với tiền vốn. Mua thêm thì cộng thêm vào tiền vốn.</div>
     ${a ? `<button class="btn danger" id="delA">${a.hidden ? 'Dùng lại tài khoản này' : used ? 'Ngừng dùng tài khoản này' : 'Xoá tài khoản'}</button>
       ${used && !a.hidden ? '<div class="small muted center">Tài khoản đã có trong lịch sử số dư nên sẽ được giữ lại trong lịch sử, chỉ không hiện khi cập nhật mới.</div>' : ''}` : ''}`, (sh) => {
     $('[data-close]', sh).addEventListener('click', () => setTimeout(openAccList));
-    bindKInput($('#acost', sh));
-    const showCost = () => { const inv = $('#akind', sh).value === 'invest'; $('#costRow', sh).classList.toggle('hidden', !inv); $('#costHelp', sh).classList.toggle('hidden', !inv); };
-    $('#akind', sh).addEventListener('change', showCost); showCost();
     $('#saveA', sh).addEventListener('click', () => {
       const name = $('#aname', sh).value.trim(); if (!name) { toast('Anh nhập tên tài khoản'); return; }
       const kind = $('#akind', sh).value;
-      const cost = kind === 'invest' ? parseK($('#acost', sh).value) : 0;
-      if (a) Object.assign(a, { name, kind, cost }); else D.accounts.push({ id: uid(), name, kind, cost });
+      if (a) Object.assign(a, { name, kind }); else D.accounts.push({ id: uid(), name, kind });
       save(); render(); openAccList();
     });
     if (a) $('#delA', sh).addEventListener('click', () => {
@@ -1268,17 +1242,16 @@ async function exportXlsx(Y) {
   snaps.forEach((s) => Object.keys(s.balances).forEach((k) => { if (!accIds.includes(k)) accIds.push(k); }));
   const usedAcc = accIds.filter((id) => snaps.some((s) => s.balances[id] !== undefined));
   const nc = usedAcc.length;
-  title(ws4, 'LỊCH SỬ SỐ DƯ VÀ TỔNG TÀI SẢN', sub + ' · Thẻ tín dụng ghi số âm (dư nợ) · Cột tiêu đề màu xanh lá là khoản đầu tư', nc + 5);
-  ws4.columns = [{ width: 13 }, ...usedAcc.map(() => ({ width: 15 })), { width: 17 }, { width: 15 }, { width: 16 }, { width: 34 }];
+  title(ws4, 'LỊCH SỬ SỐ DƯ VÀ TỔNG TÀI SẢN', sub + ' · Thẻ tín dụng ghi số âm (dư nợ)', nc + 4);
+  ws4.columns = [{ width: 13 }, ...usedAcc.map(() => ({ width: 15 })), { width: 17 }, { width: 15 }, { width: 34 }];
   const h4 = ws4.getRow(4);
-  h4.values = ['Ngày', ...usedAcc.map((id) => (D.accounts.find((a) => a.id === id) || { name: 'TK đã xoá' }).name), 'Tổng tài sản', 'Tăng / giảm', 'Trong đó đầu tư', 'Ghi chú']; header(h4);
-  usedAcc.forEach((id, k) => { const ac = accOf(id); if (ac && ac.kind === 'invest') h4.getCell(k + 2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF008A17' } }; });
+  h4.values = ['Ngày', ...usedAcc.map((id) => (D.accounts.find((a) => a.id === id) || { name: 'TK đã xoá' }).name), 'Tổng tài sản', 'Tăng / giảm', 'Ghi chú']; header(h4);
   snaps.forEach((s, i) => {
     const rr = 5 + i, row = ws4.getRow(rr);
     const [yy, mm, dd] = s.date.split('-').map(Number);
     const totCol = colL(nc + 2);
-    row.values = [new Date(Date.UTC(yy, mm - 1, dd)), ...usedAcc.map((id) => s.balances[id] ?? null), { formula: `SUM(B${rr}:${colL(nc + 1)}${rr})`, result: snapTotal(s) }, i ? { formula: `${totCol}${rr}-${totCol}${rr - 1}` } : null, snapParts(s).invest, s.note || ''];
-    body(row, i, Array.from({ length: nc + 3 }, (_, k) => k + 2)); row.getCell(1).numFmt = 'dd/mm/yyyy'; row.getCell(1).alignment = { horizontal: 'center' };
+    row.values = [new Date(Date.UTC(yy, mm - 1, dd)), ...usedAcc.map((id) => s.balances[id] ?? null), { formula: `SUM(B${rr}:${colL(nc + 1)}${rr})`, result: snapTotal(s) }, i ? { formula: `${totCol}${rr}-${totCol}${rr - 1}` } : null, s.note || ''];
+    body(row, i, Array.from({ length: nc + 2 }, (_, k) => k + 2)); row.getCell(1).numFmt = 'dd/mm/yyyy'; row.getCell(1).alignment = { horizontal: 'center' };
     row.getCell(nc + 2).font = { ...font, bold: true };
   });
   ws4.views = [{ showGridLines: false, state: 'frozen', xSplit: 1, ySplit: 4 }];
