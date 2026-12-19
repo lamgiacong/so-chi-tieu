@@ -1,7 +1,7 @@
 /* Sổ Chi Tiêu - web app quản lý thu chi cá nhân, lưu dữ liệu trên máy */
 'use strict';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const STORE_KEY = 'chitieu.v1';
 const SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'];
 const ACC_KINDS = { bank: 'Ngân hàng', ewallet: 'Ví điện tử', cash: 'Tiền mặt', credit: 'Thẻ tín dụng' };
@@ -231,6 +231,12 @@ function load() {
       }
     }
     D.settings.investRemoved = true;
+  }
+  if (!D.settings.vangRemoved) {
+    const ids = D.accounts.filter((a) => a.id === 'vang' || a.name.trim().toLowerCase() === 'vàng').map((a) => a.id);
+    D.accounts = D.accounts.filter((a) => !ids.includes(a.id));
+    D.snapshots.forEach((x) => ids.forEach((id) => delete x.balances[id]));
+    D.settings.vangRemoved = true;
   }
   let changed = false;
   D.categories.forEach((c) => { if (c.icon === undefined) { c.icon = CAT_ICONS[c.id] || guessIcon(c.name) || ''; changed = true; } });
@@ -1008,7 +1014,8 @@ function openAccEdit(id, used) {
       <label><span>Loại</span><select id="akind">${Object.entries(ACC_KINDS).map(([k, v]) => `<option value="${k}" ${a && a.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     </div>
     ${a ? `<button class="btn danger" id="delA">${a.hidden ? 'Dùng lại tài khoản này' : used ? 'Ngừng dùng tài khoản này' : 'Xoá tài khoản'}</button>
-      ${used && !a.hidden ? '<div class="small muted center">Tài khoản đã có trong lịch sử số dư nên sẽ được giữ lại trong lịch sử, chỉ không hiện khi cập nhật mới.</div>' : ''}` : ''}`, (sh) => {
+      ${used && !a.hidden ? '<div class="small muted center">Ngừng dùng: giữ số liệu cũ trong lịch sử, chỉ không hiện khi cập nhật mới.</div>' : ''}
+      ${used ? '<button class="btn danger" id="purgeA" style="margin-top:8px">Xoá hẳn cả trong lịch sử</button><div class="small muted center">Xoá hẳn: tổng tài sản các lần cập nhật cũ sẽ tính lại không có tài khoản này.</div>' : ''}` : ''}`, (sh) => {
     $('[data-close]', sh).addEventListener('click', () => setTimeout(openAccList));
     $('#saveA', sh).addEventListener('click', () => {
       const name = $('#aname', sh).value.trim(); if (!name) { toast('Anh nhập tên tài khoản'); return; }
@@ -1021,6 +1028,12 @@ function openAccEdit(id, used) {
       else if (used) a.hidden = true;
       else { if (!confirm('Xoá ' + a.name + '?')) return; D.accounts = D.accounts.filter((x) => x.id !== a.id); }
       save(); render(); openAccList();
+    });
+    if (a && used) $('#purgeA', sh).addEventListener('click', () => {
+      if (!confirm(`Xoá hẳn "${a.name}" và số dư của nó trong mọi lần cập nhật? Không hoàn tác được nếu chưa sao lưu.`)) return;
+      D.accounts = D.accounts.filter((x) => x.id !== a.id);
+      D.snapshots.forEach((x) => delete x.balances[a.id]);
+      save(); render(); openAccList(); toast('Đã xoá hẳn ' + a.name);
     });
   });
 }
