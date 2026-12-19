@@ -1,7 +1,7 @@
 /* Sổ Chi Tiêu - web app quản lý thu chi cá nhân, lưu dữ liệu trên máy */
 'use strict';
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.1.0';
 const STORE_KEY = 'chitieu.v1';
 const SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'];
 const ACC_KINDS = { bank: 'Ngân hàng', ewallet: 'Ví điện tử', cash: 'Tiền mặt', credit: 'Thẻ tín dụng' };
@@ -42,6 +42,35 @@ function bindKInput(input, out) {
   };
   input.addEventListener('input', upd);
   upd();
+}
+const CAT_ICONS = {
+  luong: '💼', khach: '🤝', bo: '👴', thukhac: '💰',
+  ads: '📢', quakh: '🎁', cvkhac: '🧾',
+  xang: '⛽', baoduong: '🔧', thethao: '🏸', cafe: '☕', anuong: '🍜', quanao: '👔', docn: '🧴', giaitri: '🎬',
+  doan: '🛒', diennuoc: '💡', dogd: '🏠', bome: '💊', coban: '🎊', khachchoi: '🍻', gdkhac: '📦',
+  hocphi: '🎒', sua: '🍼', anuongcon: '🍱', quanaocon: '👕', dodungcon: '🧸',
+  ngoai1: '👵', guitk: '🐷',
+};
+// Đoán biểu tượng theo tên cho mục anh tự thêm
+const ICON_GUESS = [
+  [/điện thoại|sim|cước/, '📱'], [/điện|nước|mạng|wifi|internet/, '💡'], [/xăng|dầu/, '⛽'], [/sửa xe|bảo dưỡng|rửa xe|gửi xe|vé xe|phí đường/, '🔧'],
+  [/cafe|cà phê|trà/, '☕'], [/ăn|uống|nhậu|cơm|bún|phở/, '🍜'], [/chợ|siêu thị|thực phẩm|đồ ăn/, '🛒'], [/thuốc|khám|bệnh|viện|y tế|sức khỏe|sức khoẻ/, '💊'],
+  [/học|sách|trường/, '🎒'], [/sữa|bỉm|tã/, '🍼'], [/quần|áo|giày|dép/, '👕'], [/mỹ phẩm|cắt tóc|làm đẹp/, '💇'], [/thể thao|gym|bóng|cầu lông|tennis|bơi/, '🏸'],
+  [/du lịch|khách sạn|vé máy bay/, '✈️'], [/quà|biếu|tặng/, '🎁'], [/cưới|hiếu|hỷ|cỗ|giỗ|đám/, '🎊'], [/nhà|thuê|sửa nhà|nội thất/, '🏠'],
+  [/bảo hiểm/, '🛡️'], [/lãi|trả góp|ngân hàng|vay|nợ/, '🏦'], [/tiết kiệm|đầu tư|vàng|chứng khoán/, '🐷'], [/quảng cáo|ads|marketing/, '📢'],
+  [/lương|thưởng|hoa hồng/, '💼'], [/khách/, '🤝'], [/từ thiện|chùa|lễ/, '🙏'], [/thú cưng|chó|mèo/, '🐶'], [/giải trí|phim|game|karaoke/, '🎬'],
+];
+const ICON_CHOICES = ['💼','🤝','💰','💵','🏦','🐷','📈','🪙','📢','🎁','🧾','🚗','⛽','🔧','🅿️','🏍️','🏸','⚽','☕','🍜','🍻','🍱','🛒','🍎',
+  '🏠','💡','💧','📶','📱','🧴','💇','👔','👕','👟','💊','🏥','🎒','📚','🍼','🧸','👴','👵','👨‍👩‍👧‍👦','🎊','🙏','✈️','🎬','🎮','🐶','🛡️','📦','❤️'];
+function guessIcon(name) { const n = String(name).toLowerCase(); for (const [re, ic] of ICON_GUESS) if (re.test(n)) return ic; return ''; }
+const catIcon = (c) => (c && c.icon) || (c && guessIcon(c.name)) || abbr(c ? c.name : '?');
+const isEmoji = (s) => /\p{Extended_Pictographic}/u.test(s);
+function catIc(c, type, cls = 'ic') {
+  const ic = catIcon(c);
+  const color = type === 'thu' ? 'var(--thu)' : catColor(c);
+  return isEmoji(ic)
+    ? `<span class="${cls} emo" style="background:color-mix(in srgb, ${color} 18%, var(--card))">${ic}</span>`
+    : `<span class="${cls}" style="background:${color}">${esc(ic)}</span>`;
 }
 const abbr = (name) => { const w = String(name).trim().split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : (w[0][1] || ''))).toUpperCase(); };
 const cssVar = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -177,7 +206,10 @@ function sampleData(D) {
 let D;
 function load() {
   try { D = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { D = null; }
-  if (!D || !D.v) { D = defaultData(); sampleData(D); save(); }
+  if (!D || !D.v) { D = defaultData(); sampleData(D); }
+  let changed = false;
+  D.categories.forEach((c) => { if (c.icon === undefined) { c.icon = CAT_ICONS[c.id] || guessIcon(c.name) || ''; changed = true; } });
+  save();
 }
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(D)); }
@@ -287,7 +319,7 @@ function pageHome() {
   </div>
   <div class="card"><h2>Chi nhiều nhất tháng<span class="right" data-tab="report">Xem báo cáo</span></h2>
     ${top.length ? `<div class="barlist">${top.map((x) => `
-      <div class="item"><div class="top"><span class="name">${esc(x.c ? x.c.name : 'Mục đã xoá')} <span class="small muted">· ${esc(x.c && grp(x.c.g) ? grp(x.c.g).name : '')}</span></span><span class="amt">${fmt(x.v)}</span></div>
+      <div class="item"><div class="top"><span class="name">${x.c && isEmoji(catIcon(x.c)) ? catIcon(x.c) + ' ' : ''}${esc(x.c ? x.c.name : 'Mục đã xoá')} <span class="small muted">· ${esc(x.c && grp(x.c.g) ? grp(x.c.g).name : '')}</span></span><span class="amt">${fmt(x.v)}</span></div>
       <div class="track"><div class="fill" style="width:${(x.v / maxTop) * 100}%;background:${catColor(x.c)}"></div></div></div>`).join('')}</div>
       <div class="small muted">${top.length ? `3 mục này chiếm ${Math.round((top.reduce((a, b) => a + b.v, 0) / (t.chi || 1)) * 100)}% tổng chi tháng.` : ''}</div>`
       : '<div class="empty">Chưa có khoản chi.</div>'}
@@ -311,7 +343,7 @@ function txRow(t) {
   const c = cat(t.catId); const g = c && grp(c.g);
   const tags = (t.kid ? `<span class="tag">${esc(kidName(t.kid))}</span>` : '') + (t.card ? '<span class="tag">Thẻ TD</span>' : '') + (c && c.sep ? '<span class="tag">Tách riêng</span>' : '');
   return `<button class="tx" data-act="edit-tx" data-id="${t.id}">
-    <span class="ic" style="background:${t.type === 'thu' ? 'var(--thu)' : catColor(c)}">${esc(abbr(c ? c.name : '?'))}</span>
+    ${catIc(c, t.type)}
     <span class="main"><div class="t1">${esc(c ? c.name : 'Mục đã xoá')}${tags}</div><div class="t2">${esc(t.note || (g ? g.name : ''))}${ui.tab === 'home' ? ' · ' + dmy(t.date).slice(0, 5) : ''}</div></span>
     <span class="amt ${t.type === 'thu' ? 'pos' : ''}">${t.type === 'thu' ? '+' : '−'}${num(t.amount)}</span></button>`;
 }
@@ -463,7 +495,7 @@ function pageReport() {
       scopeList.forEach((t) => { const c = cat(t.catId); if (!c || c.g !== id || t.type !== 'chi') return; if (t.kid === 'both') D.kids.forEach((k) => (per[k.id] = (per[k.id] || 0) + t.amount / D.kids.length)); else if (t.kid) per[t.kid] = (per[t.kid] || 0) + t.amount; });
       extra = `<div class="row" style="gap:16px;margin:4px 0 8px">${D.kids.map((k) => `<div class="grow"><div class="small muted">${esc(k.name)}</div><div style="font-weight:600">${fmt(per[k.id] || 0)}</div></div>`).join('')}</div><div class="small muted" style="margin-bottom:6px">Khoản ghi "Cả hai bé" được chia đều.</div>`;
     }
-    return `<div style="padding:4px 0 8px 18px">${extra}<div class="barlist">${cats.map((x) => `<div class="item clickable" data-act="cat-tx" data-id="${x.id}"><div class="top"><span class="name">${esc(x.c ? x.c.name : 'Mục đã xoá')}</span><span class="amt">${fmt(x.v)} ›</span></div><div class="track"><div class="fill" style="width:${(x.v / mx) * 100}%;background:${catColor(x.c)}"></div></div></div>`).join('')}</div></div>`;
+    return `<div style="padding:4px 0 8px 18px">${extra}<div class="barlist">${cats.map((x) => `<div class="item clickable" data-act="cat-tx" data-id="${x.id}"><div class="top"><span class="name">${x.c && isEmoji(catIcon(x.c)) ? catIcon(x.c) + ' ' : ''}${esc(x.c ? x.c.name : 'Mục đã xoá')}</span><span class="amt">${fmt(x.v)} ›</span></div><div class="track"><div class="fill" style="width:${(x.v / mx) * 100}%;background:${catColor(x.c)}"></div></div></div>`).join('')}</div></div>`;
   };
   const groupList = items.map((it) => `
     <div class="item ${it.id === '_other' ? '' : 'clickable'}" data-act="open-group" data-id="${it.id}" style="padding:8px 0;border-bottom:1px solid var(--line)">
@@ -654,7 +686,7 @@ function openTx(id) {
       const rank = usageRank(st.type);
       const all = D.categories.filter((c) => !c.hidden && (grp(c.g) || {}).type === st.type);
       const fav = [...all].filter((c) => rank[c.id]).sort((a, b) => rank[b.id] - rank[a.id]).slice(0, 8);
-      const btn = (c) => `<button class="cat ${st.catId === c.id ? 'on' : ''}" data-cat="${c.id}"><span class="ic" style="background:${st.type === 'thu' ? 'var(--thu)' : catColor(c)}">${esc(abbr(c.name))}</span>${esc(c.name)}</button>`;
+      const btn = (c) => `<button class="cat ${st.catId === c.id ? 'on' : ''}" data-cat="${c.id}">${catIc(c, st.type)}${esc(c.name)}</button>`;
       let html = '';
       if (fav.length >= 4) html += `<div class="cat-group-name">Hay dùng</div><div class="cat-grid">${fav.map(btn).join('')}</div>`;
       D.groups.filter((g) => g.type === st.type).forEach((g) => {
@@ -772,7 +804,7 @@ function openCatList(type) {
   openSheet(`<div class="sheet-head"><button data-close>Xong</button><h3>Danh mục ${type}</h3><span style="width:40px"></span></div>
     ${groups.map((g) => `
       <div class="section-title row between"><span class="row"><i class="dot" style="background:${type === 'thu' ? 'var(--thu)' : groupColor(g)}"></i>${esc(g.name)}</span><button class="mini-btn" data-editgroup="${g.id}">Sửa nhóm</button></div>
-      <div class="list">${D.categories.filter((c) => c.g === g.id).map((c) => `<button class="li" data-editcat="${c.id}"><span class="grow">${esc(c.name)}${c.hidden ? ' <span class="tag">Đang ẩn</span>' : ''}
+      <div class="list">${D.categories.filter((c) => c.g === g.id).map((c) => `<button class="li" data-editcat="${c.id}">${catIc(c, type, 'ic-s')}<span class="grow">${esc(c.name)}${c.hidden ? ' <span class="tag">Đang ẩn</span>' : ''}
         <div class="sub">${[c.kid ? 'Chọn bé' : '', c.ads ? 'Tính là quảng cáo' : '', c.sales ? 'Tính là thu bán xe' : '', c.sep ? 'Thu tách riêng' : '', used(c.id) + ' khoản'].filter(Boolean).join(' · ')}</div></span><span class="chev">›</span></button>`).join('')}
         <button class="li action" data-addcat="${g.id}">+ Thêm mục vào ${esc(g.name)}</button></div>`).join('')}
     <button class="btn secondary" id="addGroup">+ Thêm nhóm ${type} mới</button>`, (sh) => {
@@ -809,7 +841,7 @@ function openGroupEdit(id, type) {
 }
 function openCatEdit(id, groupId, type) {
   const c = id ? cat(id) : null;
-  const st = c ? { ...c } : { name: '', g: groupId, kid: false, ads: false, sales: false, sep: false, hidden: false };
+  const st = c ? { ...c } : { name: '', g: groupId, kid: false, ads: false, sales: false, sep: false, hidden: false, icon: '' };
   const used = c ? D.tx.filter((t) => t.catId === c.id).length : 0;
   const groups = D.groups.filter((g) => g.type === type);
   const others = D.categories.filter((x) => x.id !== (c && c.id) && (grp(x.g) || {}).type === type);
@@ -817,8 +849,11 @@ function openCatEdit(id, groupId, type) {
   openSheet(`${sheetHead(c ? 'Sửa mục' : 'Mục mới', '<button class="strong" id="saveC">Lưu</button>')}
     <div class="field list">
       <label><span>Tên mục</span><input id="cname" value="${esc(st.name)}" placeholder="Ví dụ: Tiền điện thoại"></label>
+      <label><span>Biểu tượng</span><span class="grow" style="text-align:right;font-size:26px" id="iconNow"></span></label>
       <label><span>Nhóm</span><select id="cgroup">${groups.map((g) => `<option value="${g.id}" ${g.id === st.g ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
     </div>
+    <div class="cat-group-name">Chọn biểu tượng</div>
+    <div class="icon-grid">${ICON_CHOICES.map((ic) => `<button class="icon-pick" data-icon="${ic}">${ic}</button>`).join('')}</div>
     <div class="field list">
       ${type === 'chi' ? tg('kid', 'Hỏi chi cho bé nào', 'Khi ghi sẽ chọn ' + D.kids.map((k) => k.name).join(' / ')) + tg('ads', 'Tính là chi phí quảng cáo', 'Dùng cho biểu đồ Quảng cáo và thu bán xe') : ''}
       ${type === 'thu' ? tg('sales', 'Tính là thu nhập bán xe', 'Dùng cho biểu đồ Quảng cáo và thu bán xe') + tg('sep', 'Thu tách riêng', 'Như tiền bố gửi: có thể ẩn khỏi báo cáo') : ''}
@@ -828,9 +863,18 @@ function openCatEdit(id, groupId, type) {
       ${used ? `<div class="field"><label><span style="width:auto;flex:1">Chuyển ${used} khoản sang</span><select id="moveTo">${others.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select></label></div>` : ''}
       <button class="btn danger" id="delC">Xoá mục ${esc(c.name)}</button>` : ''}`, (sh) => {
     $('[data-close]', sh).addEventListener('click', () => setTimeout(() => openCatList(type)));
+    let picked = !!st.icon;
+    const drawIcon = () => {
+      const ic = st.icon || guessIcon($('#cname', sh).value) || abbr($('#cname', sh).value || '?');
+      $('#iconNow', sh).textContent = ic;
+      $$('.icon-pick', sh).forEach((b) => b.classList.toggle('on', b.dataset.icon === st.icon));
+    };
+    $$('.icon-pick', sh).forEach((b) => b.addEventListener('click', () => { st.icon = b.dataset.icon; picked = true; drawIcon(); }));
+    $('#cname', sh).addEventListener('input', () => { if (!picked) { st.icon = guessIcon($('#cname', sh).value); } drawIcon(); });
+    drawIcon();
     $('#saveC', sh).addEventListener('click', () => {
       const name = $('#cname', sh).value.trim(); if (!name) { toast('Anh nhập tên mục'); return; }
-      const rec = { name, g: $('#cgroup', sh).value };
+      const rec = { name, g: $('#cgroup', sh).value, icon: st.icon || guessIcon(name) || '' };
       $$('[data-flag]', sh).forEach((i) => (rec[i.dataset.flag] = i.checked));
       if (c) Object.assign(c, rec); else D.categories.push({ id: uid(), ...rec });
       save(); render(); openCatList(type); toast('Đã lưu');

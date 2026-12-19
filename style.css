@@ -303,3 +303,13 @@ table.data th { color: var(--text2); font-weight: 600; }
 }
 .help { font-size: 14px; color: var(--text2); line-height: 1.5; }
 .help ol { padding-left: 20px; margin: 6px 0; }
+
+/* Biểu tượng mục */
+.ic.emo, .ic-s.emo { color: inherit; font-size: 20px; font-weight: 400; }
+.cat .ic.emo { width: 34px; height: 34px; font-size: 20px; border-radius: 10px; }
+.cat .ic { width: 34px; height: 34px; }
+.ic-s { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; color: #fff; font-size: 12px; font-weight: 700; }
+.ic-s.emo { font-size: 18px; }
+.icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; background: var(--card); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+.icon-pick { border: 2px solid transparent; background: transparent; font-size: 22px; padding: 4px 0; border-radius: 10px; line-height: 1.2; }
+.icon-pick.on { border-color: var(--primary); background: var(--primary-soft); }
