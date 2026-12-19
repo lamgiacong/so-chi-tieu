@@ -1,5 +1,5 @@
 // Lưu app vào bộ nhớ đệm để mở được khi không có mạng. Đổi CACHE khi cập nhật phiên bản.
-const CACHE = 'so-chi-tieu-v1.0.0';
+const CACHE = 'so-chi-tieu-v1.0.1';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'vendor/exceljs.min.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
