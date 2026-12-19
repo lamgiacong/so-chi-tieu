@@ -1,8 +1,11 @@
 /* Sổ Chi Tiêu - web app quản lý thu chi cá nhân, lưu dữ liệu trên máy */
 'use strict';
 
-const APP_VERSION = '1.4.4';
+const APP_VERSION = '1.5.0';
 const STORE_KEY = 'chitieu.v1';
+const AUTO_KEY = 'chitieu.autobackup';   // bản sao lưu tự động bên trong app (ghi đè mỗi lần mở)
+const REMIND_DAYS = 10;                  // số ngày nhắc lưu bản sao lưu ra Tệp
+const AUTO_FILE = 'Sao lưu tự động - Sổ Chi Tiêu.json';
 const SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'];
 const ACC_KINDS = { bank: 'Ngân hàng', ewallet: 'Ví điện tử', cash: 'Tiền mặt', credit: 'Thẻ tín dụng' };
 // Nhóm hiển thị trong trang Tài sản
@@ -347,10 +350,10 @@ function pageHome() {
   const last = snaps[snaps.length - 1], prev = snaps[snaps.length - 2];
   const dt = debtTotals();
   const realTx = D.tx.filter((x) => !x.sample).length;
-  const daysSinceBackup = D.settings.lastBackup ? (Date.now() - D.settings.lastBackup) / 864e5 : Infinity;
   let banners = '';
   if (hasSample()) banners += `<div class="banner">Đang hiển thị dữ liệu mẫu để anh xem thử.<button data-act="clear-sample">Xoá dữ liệu mẫu</button></div>`;
-  if (realTx >= 5 && daysSinceBackup > 7) banners += `<div class="banner">${D.settings.lastBackup ? 'Đã hơn 7 ngày chưa sao lưu.' : 'Anh chưa sao lưu dữ liệu lần nào.'}<button data-act="backup">Sao lưu ngay</button></div>`;
+  if (realTx && backupDue()) banners += `<div class="banner"><span>${D.settings.lastBackup ? `Đã ${Math.floor((Date.now() - D.settings.lastBackup) / 864e5)} ngày chưa lưu sao lưu ra Tệp.` : 'Anh chưa lưu bản sao lưu nào ra Tệp.'}</span>
+    <button data-act="auto-file">Lưu vào Tệp</button><button data-act="snooze">Để sau</button></div>`;
 
   const verdict = t.thu === 0 && t.chi === 0 ? '<span class="muted">Chưa có khoản nào trong tháng.</span>'
     : t.net >= 0 ? `<span class="pos">Thu nhiều hơn chi ${fmt(t.net)}</span>` : `<span class="neg">Chi nhiều hơn thu ${fmt(-t.net)}</span>`;
@@ -679,16 +682,24 @@ function pageSettings() {
   <div class="section-title">Dữ liệu</div>
   <div class="list">
     <button class="li action" data-act="export-xlsx">Xuất báo cáo Excel</button>
-    <button class="li action" data-act="backup">Sao lưu dữ liệu<span class="sub" style="margin-left:auto">${D.settings.lastBackup ? 'Lần cuối ' + new Date(D.settings.lastBackup).toLocaleDateString('vi-VN') : 'Chưa sao lưu'}</span></button>
+    <button class="li action" data-act="backup"><span class="grow">Sao lưu thủ công<div class="sub">Tạo file mới có ngày giờ, không ghi đè</div></span></button>
+    <button class="li action" data-act="auto-file"><span class="grow">Lưu bản sao lưu tự động vào Tệp<div class="sub">Tên file cố định, ghi đè bản trước · nhắc mỗi ${REMIND_DAYS} ngày</div></span></button>
     <button class="li action" data-act="restore">Khôi phục từ file sao lưu</button>
+    ${autoInfo() ? `<button class="li action" data-act="restore-auto"><span class="grow">Khôi phục bản tự động trong app<div class="sub">Lưu lúc ${autoInfo()}</div></span></button>` : ''}
     ${hasSample() ? '<button class="li danger" data-act="clear-sample">Xoá dữ liệu mẫu</button>' : ''}
     <button class="li danger" data-act="wipe">Xoá toàn bộ dữ liệu</button>
+  </div>
+  <div class="small muted" style="margin:-4px 6px 12px">Lần lưu ra Tệp gần nhất: ${D.settings.lastBackup ? new Date(D.settings.lastBackup).toLocaleString('vi-VN') : 'chưa có'}</div>
+  <div class="card help">
+    <b>Nơi lưu sao lưu:</b> lần đầu, anh mở ứng dụng <b>Tệp</b> › <b>Trên iPhone của tôi</b>, bấm giữ chỗ trống › <b>Thư mục mới</b>, đặt tên <b>Sao lưu ứng dụng</b>.
+    Mỗi lần lưu, chọn <b>Lưu vào Tệp</b> rồi chọn thư mục này. Với bản tự động, nếu iPhone hỏi trùng tên thì chọn <b>Thay thế</b>.
+    <br>App tự lưu thêm một bản bên trong app mỗi lần mở; bản này mất nếu xoá app, nên vẫn cần lưu ra Tệp.
   </div>
   <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
   <div class="section-title">Cài lên iPhone</div>
   <div class="card help">
     <ol><li>Mở trang này bằng <b>Safari</b>.</li><li>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên) ở thanh dưới.</li><li>Chọn <b>Thêm vào MH chính</b>, rồi bấm <b>Thêm</b>.</li></ol>
-    Sau đó mở app từ biểu tượng trên màn hình chính, dùng được cả khi không có mạng. Dữ liệu chỉ lưu trên iPhone này: anh nên sao lưu mỗi tuần.
+    Sau đó mở app từ biểu tượng trên màn hình chính, dùng được cả khi không có mạng. Dữ liệu chỉ lưu trên iPhone này: cứ 10 ngày app sẽ nhắc anh lưu bản sao lưu ra Tệp.
   </div>
   <div class="center small muted">Sổ Chi Tiêu · phiên bản ${APP_VERSION}</div>
   `;
@@ -1072,34 +1083,63 @@ function openKids() {
 
 /* ================= Sao lưu / khôi phục ================= */
 async function deliverFile(blob, filename) {
+  filename = filename.normalize('NFC');
   const file = new File([blob], filename, { type: blob.type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: filename }); return true; }
     catch (e) { if (e.name === 'AbortError') return false; }
   }
+  // Tải xuống trực tiếp: dùng tên không dấu vì một số trình duyệt bỏ tên có dấu
+  const plain = filename.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = filename;
+  a.href = URL.createObjectURL(blob); a.download = plain;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   return true;
 }
+const backupPayload = (kind) => ({ app: 'so-chi-tieu', kind, version: APP_VERSION, exportedAt: new Date().toISOString(), data: D });
+const backupDue = () => {
+  const now = Date.now();
+  if (D.settings.snoozeUntil && now < D.settings.snoozeUntil) return false;
+  return !D.settings.lastBackup || now - D.settings.lastBackup >= REMIND_DAYS * 864e5;
+};
+// Sao lưu thủ công: tên có ngày giờ, mỗi lần một file riêng
 async function backup() {
-  const payload = { app: 'so-chi-tieu', version: APP_VERSION, exportedAt: new Date().toISOString(), data: D };
-  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-  const ok = await deliverFile(blob, `SoChiTieu_saoluu_${todayISO()}.json`);
-  if (ok) { D.settings.lastBackup = Date.now(); save(); render(); toast('Đã tạo file sao lưu. Anh lưu vào Tệp/iCloud Drive hoặc gửi Zalo cho chính mình.'); }
+  const d = new Date();
+  const name = `Sao lưu thủ công - Sổ Chi Tiêu - ${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${pad(d.getHours())}h${pad(d.getMinutes())}.json`;
+  const blob = new Blob([JSON.stringify(backupPayload('thu-cong'))], { type: 'application/json' });
+  const ok = await deliverFile(blob, name);
+  if (ok) { D.settings.lastBackup = Date.now(); delete D.settings.snoozeUntil; save(); render(); toast('Chọn Lưu vào Tệp › thư mục Sao lưu ứng dụng'); }
+}
+// Bản sao lưu tự động ra Tệp: tên cố định để ghi đè bản trước
+async function backupAutoFile() {
+  const blob = new Blob([JSON.stringify(backupPayload('tu-dong'))], { type: 'application/json' });
+  const ok = await deliverFile(blob, AUTO_FILE);
+  if (ok) { D.settings.lastBackup = Date.now(); delete D.settings.snoozeUntil; save(); render(); toast(`Đã sao lưu. Lần nhắc sau: ${REMIND_DAYS} ngày nữa`); }
+}
+// Bản tự động bên trong app: lưu khi mở app, ghi đè bản trước
+function autoBackupInternal() {
+  if (!D.tx.some((t) => !t.sample) && !D.snapshots.some((x) => !x.sample) && !D.debts.some((x) => !x.sample)) return;
+  try { localStorage.setItem(AUTO_KEY, JSON.stringify(backupPayload('trong-app'))); } catch (e) { /* bộ nhớ đầy: bỏ qua */ }
+}
+function autoInfo() {
+  try { const p = JSON.parse(localStorage.getItem(AUTO_KEY)); return p && p.exportedAt ? new Date(p.exportedAt).toLocaleString('vi-VN') : ''; } catch (e) { return ''; }
+}
+function restorePayload(p) {
+  if (!p || p.app !== 'so-chi-tieu' || !p.data || !p.data.v) throw new Error('bad');
+  const label = p.kind === 'tu-dong' ? 'tự động' : p.kind === 'trong-app' ? 'tự động trong app' : 'thủ công';
+  if (!confirm(`Khôi phục bản sao lưu ${label} lúc ${new Date(p.exportedAt).toLocaleString('vi-VN')} (${p.data.tx.length} khoản)? Dữ liệu hiện tại trên máy sẽ bị thay thế.`)) return;
+  const keep = { lastBackup: D.settings.lastBackup, snoozeUntil: D.settings.snoozeUntil };
+  D = JSON.parse(JSON.stringify(p.data)); migrate();
+  D.settings.lastBackup = Math.max(keep.lastBackup || 0, D.settings.lastBackup || 0) || null;
+  if (keep.snoozeUntil) D.settings.snoozeUntil = keep.snoozeUntil;
+  save(); render(); toast('Đã khôi phục ' + D.tx.length + ' khoản');
 }
 function restoreFromFile(file) {
   const r = new FileReader();
   r.onload = () => {
     try {
-      const p = JSON.parse(r.result);
-      if (p.app !== 'so-chi-tieu' || !p.data || !p.data.v) throw new Error('bad');
-      if (!confirm(`Khôi phục bản sao lưu ngày ${new Date(p.exportedAt).toLocaleString('vi-VN')}? Dữ liệu hiện tại trên máy sẽ bị thay thế.`)) return;
-      const lastBackup = D.settings.lastBackup;
-      D = p.data; migrate();
-      D.settings.lastBackup = Math.max(lastBackup || 0, D.settings.lastBackup || 0) || null;
-      save(); render(); toast('Đã khôi phục ' + D.tx.length + ' khoản');
+      restorePayload(JSON.parse(r.result));
     } catch (e) { alert('File không đúng định dạng sao lưu của Sổ Chi Tiêu.'); }
   };
   r.readAsText(file);
@@ -1343,6 +1383,9 @@ const ACTIONS = {
   'acc-list': () => openAccList(),
   kids: () => openKids(),
   backup: () => backup(),
+  'auto-file': () => backupAutoFile(),
+  snooze: () => { D.settings.snoozeUntil = Date.now() + 864e5; save(); render(); toast('Sẽ nhắc lại vào ngày mai'); },
+  'restore-auto': () => { try { restorePayload(JSON.parse(localStorage.getItem(AUTO_KEY))); } catch (e) { alert('Không đọc được bản sao lưu tự động.'); } },
   restore: () => $('#restoreFile').click(),
   'export-xlsx': () => openExport(),
   'clear-sample': () => {
@@ -1378,6 +1421,12 @@ document.addEventListener('click', (e) => {
 
 /* ================= Khởi động ================= */
 load();
+autoBackupInternal();
 render();
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 36e5) { autoBackupInternal(); render(); }
+});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
