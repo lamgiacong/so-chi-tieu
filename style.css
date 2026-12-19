@@ -313,3 +313,7 @@ table.data th { color: var(--text2); font-weight: 600; }
 .icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; background: var(--card); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
 .icon-pick { border: 2px solid transparent; background: transparent; font-size: 22px; padding: 4px 0; border-radius: 10px; line-height: 1.2; }
 .icon-pick.on { border-color: var(--primary); background: var(--primary-soft); }
+
+.acc-sec { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
+.acc-sec:first-of-type { padding-top: 2px; }
+.acc-sec > span { text-transform: uppercase; letter-spacing: .3px; }
