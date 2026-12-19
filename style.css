@@ -317,3 +317,5 @@ table.data th { color: var(--text2); font-weight: 600; }
 .acc-sec { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
 .acc-sec:first-of-type { padding-top: 2px; }
 .acc-sec > span { text-transform: uppercase; letter-spacing: .3px; }
+.debt-bar { height: 5px; background: var(--grid); border-radius: 3px; margin-top: 5px; overflow: hidden; max-width: 200px; }
+.debt-bar i { display: block; height: 100%; background: var(--pos); border-radius: 3px; }

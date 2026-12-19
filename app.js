@@ -1,7 +1,7 @@
 /* Sổ Chi Tiêu - web app quản lý thu chi cá nhân, lưu dữ liệu trên máy */
 'use strict';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const STORE_KEY = 'chitieu.v1';
 const SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'];
 const ACC_KINDS = { bank: 'Ngân hàng', ewallet: 'Ví điện tử', cash: 'Tiền mặt', invest: 'Đầu tư', credit: 'Thẻ tín dụng' };
@@ -102,7 +102,6 @@ function defaultData() {
     { id: 'gd', name: 'Gia đình', type: 'chi', color: 2 },
     { id: 'con', name: 'Con', type: 'chi', color: 3 },
     { id: 'ngoai', name: 'Ngoại', type: 'chi', color: 4 },
-    { id: 'tk', name: 'Tiết kiệm', type: 'chi', color: 5 },
   ];
   const c = (id, g, name, flags = {}) => ({ id, g, name, ...flags });
   const categories = [
@@ -134,7 +133,6 @@ function defaultData() {
     c('quanaocon', 'con', 'Quần áo', { kid: true }),
     c('dodungcon', 'con', 'Đồ dùng', { kid: true }),
     c('ngoai1', 'ngoai', 'Chi tiêu dưới ngoại'),
-    c('guitk', 'tk', 'Gửi tiết kiệm'),
   ];
   const accounts = [
     { id: 'vcb', name: 'Vietcombank', kind: 'bank' },
@@ -204,7 +202,7 @@ function sampleData(D) {
   ].filter((s) => s[0] <= today)
     .map(([date, b, note]) => ({ id: uid(), date, balances: Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v * 1000])), note, sample: true }));
   const debts = [
-    { id: uid(), dir: 'lend', person: 'Anh Tuấn (bạn)', amount: 10000000, date: addMonths(curYM(), -2) + '-20', note: 'Mượn sửa nhà', paid: false, sample: true },
+    { id: uid(), dir: 'lend', person: 'Anh Tuấn (bạn)', amount: 10000000, date: addMonths(curYM(), -2) + '-20', note: 'Mượn sửa nhà', paid: false, sample: true, payments: [{ id: uid(), date: addMonths(curYM(), -1) + '-20', amount: 3000000, note: 'Trả lần 1' }] },
     { id: uid(), dir: 'lend', person: 'Em Hùng (đồng nghiệp)', amount: 2000000, date: addMonths(curYM(), -1) + '-05', note: '', paid: false, sample: true },
     { id: uid(), dir: 'borrow', person: 'Chị Hoa', amount: 5000000, date: addMonths(curYM(), -1) + '-12', note: 'Vay tạm', paid: false, sample: true },
     { id: uid(), dir: 'lend', person: 'Anh Nam', amount: 3000000, date: addMonths(curYM(), -3) + '-02', note: '', paid: true, sample: true },
@@ -221,6 +219,14 @@ let D;
 function load() {
   try { D = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { D = null; }
   if (!D || !D.v) { D = defaultData(); sampleData(D); }
+  if (!D.settings.noSavingCat) {
+    // Gửi tiết kiệm là chuyển tiền sang đầu tư, không phải chi tiêu
+    const used = D.tx.some((t) => t.catId === 'guitk');
+    if (used) { const c = D.categories.find((x) => x.id === 'guitk'); if (c) c.hidden = true; }
+    else D.categories = D.categories.filter((x) => x.id !== 'guitk');
+    if (!D.categories.some((x) => x.g === 'tk')) D.groups = D.groups.filter((g) => g.id !== 'tk');
+    D.settings.noSavingCat = true;
+  }
   if (!D.settings.investAdded) {
     const at = D.accounts.findIndex((a) => a.kind === 'credit');
     const add = INVEST_DEFAULTS.filter((x) => !D.accounts.some((a) => a.id === x.id)).map((x) => ({ ...x }));
@@ -280,9 +286,11 @@ function investPL(s) {
 }
 const pctStr = (x) => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace('.', ',') + '%';
 const snapTotal = (s) => Object.values(s.balances).reduce((a, b) => a + (b || 0), 0);
+const paidSum = (d) => (d.payments || []).reduce((a, p) => a + p.amount, 0);
+const remain = (d) => Math.max(0, d.amount - paidSum(d));
 function debtTotals() {
   let lend = 0, borrow = 0;
-  for (const d of D.debts) if (!d.paid) { if (d.dir === 'lend') lend += d.amount; else borrow += d.amount; }
+  for (const d of D.debts) if (!d.paid) { if (d.dir === 'lend') lend += remain(d); else borrow += remain(d); }
   return { lend, borrow };
 }
 
@@ -623,8 +631,12 @@ function pageAssets() {
     <div class="small muted" style="margin-top:4px">Chỉ tính các khoản đầu tư đã nhập tiền vốn (Cài đặt › Tài khoản › Sửa).</div></div>` : '';
   const unpaid = D.debts.filter((d) => !d.paid).sort((a, b) => b.date.localeCompare(a.date));
   const paid = D.debts.filter((d) => d.paid);
-  const debtRow = (d) => `<button class="li" data-act="edit-debt" data-id="${d.id}"><span class="grow"><div>${esc(d.person)}</div><div class="sub">${d.dir === 'lend' ? 'Nợ tôi' : 'Tôi nợ'} · ${dmy(d.date)}${d.note ? ' · ' + esc(d.note) : ''}</div></span>
-    <b class="${d.paid ? 'muted' : d.dir === 'lend' ? 'pos' : 'neg'}">${fmt(d.amount)}</b></button>`;
+  const debtRow = (d) => {
+    const ps = paidSum(d);
+    return `<button class="li" data-act="edit-debt" data-id="${d.id}"><span class="grow"><div>${esc(d.person)}</div><div class="sub">${d.dir === 'lend' ? 'Nợ tôi' : 'Tôi nợ'} · ${dmy(d.date)}${d.note ? ' · ' + esc(d.note) : ''}</div>
+      ${ps && !d.paid ? `<div class="sub">Gốc ${fmt(d.amount)} · đã trả ${fmt(ps)} (${(d.payments || []).length} lần)</div><div class="debt-bar"><i style="width:${Math.min(100, (ps / d.amount) * 100)}%"></i></div>` : ''}</span>
+    <span style="text-align:right"><b class="${d.paid ? 'muted' : d.dir === 'lend' ? 'pos' : 'neg'}">${fmt(d.paid ? d.amount : remain(d))}</b>${ps && !d.paid ? '<div class="sub">còn lại</div>' : ''}</span></button>`;
+  };
   return `
   <div class="page-head"><h1>Tài sản</h1></div>
   <div class="card">
@@ -832,7 +844,19 @@ function openDebt(id) {
       <label><span>Ghi chú</span><input id="dnote" placeholder="Không bắt buộc" value="${esc(st.note)}"></label>
       <label><span class="grow" style="width:auto">Đã trả xong</span><span class="toggle"><input type="checkbox" id="dpaid" ${st.paid ? 'checked' : ''}><span></span></span></label>
     </div>
-    ${ex ? '<button class="btn danger" id="delDebt">Xoá khoản này</button>' : ''}`, (sh) => {
+    ${ex ? `<div class="section-title">Các lần trả</div>
+      <div class="card row" style="gap:12px">
+        <div class="grow"><div class="small muted">Gốc</div><b>${fmt(ex.amount)}</b></div>
+        <div class="grow"><div class="small muted">Đã trả</div><b class="pos">${fmt(paidSum(ex))}</b></div>
+        <div class="grow"><div class="small muted">Còn lại</div><b class="${remain(ex) ? 'neg' : ''}">${fmt(remain(ex))}</b></div>
+      </div>
+      ${(ex.payments || []).length ? `<div class="list">${[...ex.payments].sort((a, b) => b.date.localeCompare(a.date)).map((p) => `<div class="li"><span class="grow">${dmy(p.date)}${p.note ? `<div class="sub">${esc(p.note)}</div>` : ''}</span><b>${fmt(p.amount)}</b><button class="mini-btn" data-editpay="${p.id}">Sửa</button></div>`).join('')}</div>` : ''}
+      <button class="btn secondary" id="addPay" style="margin-bottom:12px">+ Ghi lần trả</button>
+      <button class="btn danger" id="delDebt">Xoá khoản này</button>` : ''}`, (sh) => {
+    if (ex) {
+      $('#addPay', sh).addEventListener('click', () => openPayment(ex.id));
+      $$('[data-editpay]', sh).forEach((b) => b.addEventListener('click', () => openPayment(ex.id, b.dataset.editpay)));
+    }
     bindKInput($('#damt', sh), $('#damtFull', sh));
     const drawDir = () => $$('[data-dir]', sh).forEach((b) => b.classList.toggle('on', b.dataset.dir === st.dir));
     $$('[data-dir]', sh).forEach((b) => b.addEventListener('click', () => { st.dir = b.dataset.dir; drawDir(); }));
@@ -841,10 +865,51 @@ function openDebt(id) {
       st.amount = parseK($('#damt', sh).value); st.person = $('#dperson', sh).value.trim();
       st.date = $('#ddate', sh).value || todayISO(); st.note = $('#dnote', sh).value.trim(); st.paid = $('#dpaid', sh).checked;
       if (!st.amount || !st.person) { toast('Anh nhập tên người và số tiền'); return; }
-      if (ex) Object.assign(ex, st); else D.debts.push({ id: uid(), ...st });
+      if (ex) { const pays = ex.payments; Object.assign(ex, st, { payments: pays }); } else D.debts.push({ id: uid(), ...st, payments: [] });
       save(); closeSheet(); render(); toast('Đã lưu');
     });
     if (ex) $('#delDebt', sh).addEventListener('click', () => { if (!confirm('Xoá khoản này?')) return; D.debts = D.debts.filter((d) => d.id !== ex.id); save(); closeSheet(); render(); });
+  });
+}
+
+/* ---------- Ghi một lần trả nợ ---------- */
+function openPayment(debtId, payId) {
+  const d = D.debts.find((x) => x.id === debtId); if (!d) return;
+  d.payments = d.payments || [];
+  const ex = payId ? d.payments.find((p) => p.id === payId) : null;
+  const left = remain(d) + (ex ? ex.amount : 0);
+  openSheet(`${sheetHead(ex ? 'Sửa lần trả' : 'Ghi lần trả', '<button class="strong" id="savePay">Lưu</button>')}
+    <div class="small muted" style="margin:0 4px 8px">${esc(d.person)} · ${d.dir === 'lend' ? 'trả cho tôi' : 'tôi trả'} · còn nợ ${fmt(left)}</div>
+    <div class="amount-box"><div class="in-row"><input id="pamt" inputmode="numeric" placeholder="0" value="${kStr(ex ? ex.amount : 0)}"><span class="unit">nghìn đ</span></div><div class="full" id="pamtFull"></div></div>
+    <button class="chip" id="payAll" style="margin-bottom:12px">Trả hết ${fmt(left)}</button>
+    <div class="field list">
+      <label><span>Ngày</span><input type="date" id="pdate" value="${ex ? ex.date : todayISO()}"></label>
+      <label><span>Ghi chú</span><input id="pnote" placeholder="Ví dụ: chuyển khoản MB" value="${esc(ex ? ex.note : '')}"></label>
+    </div>
+    ${ex ? '<button class="btn danger" id="delPay">Xoá lần trả này</button>' : ''}`, (sh) => {
+    const amt = $('#pamt', sh);
+    bindKInput(amt, $('#pamtFull', sh));
+    if (!ex) setTimeout(() => amt.focus(), 250);
+    $('[data-close]', sh).addEventListener('click', () => setTimeout(() => openDebt(d.id)));
+    $('#payAll', sh).addEventListener('click', () => { amt.value = kStr(left); amt.dispatchEvent(new Event('input')); });
+    const finish = (msg) => {
+      d.paid = remain(d) <= 0;
+      save(); render(); openDebt(d.id);
+      toast(d.paid ? 'Đã trả hết, chuyển sang mục đã trả' : msg);
+    };
+    $('#savePay', sh).addEventListener('click', () => {
+      const amount = parseK(amt.value);
+      if (!amount) { toast('Anh nhập số tiền trả'); return; }
+      if (amount > left && !confirm(`Số tiền lớn hơn số còn nợ (${fmt(left)}). Vẫn lưu?`)) return;
+      const rec = { amount, date: $('#pdate', sh).value || todayISO(), note: $('#pnote', sh).value.trim() };
+      if (ex) Object.assign(ex, rec); else d.payments.push({ id: uid(), ...rec });
+      finish('Đã ghi, còn nợ ' + fmt(remain(d)));
+    });
+    if (ex) $('#delPay', sh).addEventListener('click', () => {
+      if (!confirm('Xoá lần trả này?')) return;
+      d.payments = d.payments.filter((p) => p.id !== ex.id);
+      finish('Đã xoá lần trả');
+    });
   });
 }
 
@@ -1221,8 +1286,8 @@ async function exportXlsx(Y) {
 
   // ---- 5. Sổ nợ
   const ws5 = wb.addWorksheet('Sổ nợ', { views: [{ showGridLines: false }] });
-  title(ws5, 'SỔ VAY VÀ CHO VAY', sub, 6);
-  ws5.columns = [{ width: 14 }, { width: 24 }, { width: 16 }, { width: 13 }, { width: 13 }, { width: 34 }];
+  title(ws5, 'SỔ VAY VÀ CHO VAY', sub, 9);
+  ws5.columns = [{ width: 14 }, { width: 24 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 13 }, { width: 13 }, { width: 38 }, { width: 28 }];
   const debts = [...D.debts].sort((a, b) => (a.paid - b.paid) || b.date.localeCompare(a.date));
   const dt = debtTotals();
   [['Người khác đang nợ tôi', dt.lend, GREEN], ['Tôi đang nợ người khác', dt.borrow, RED]].forEach(([l, v, col], i) => {
@@ -1230,12 +1295,14 @@ async function exportXlsx(Y) {
     row.getCell(3).value = v; row.getCell(3).numFmt = MONEY;
     row.getCell(1).font = { ...font, bold: true }; row.getCell(3).font = { ...font, bold: true, color: { argb: col } };
   });
-  const h5 = ws5.getRow(7); h5.values = ['Loại', 'Người', 'Số tiền', 'Ngày', 'Trạng thái', 'Ghi chú']; header(h5);
+  const h5 = ws5.getRow(7); h5.values = ['Loại', 'Người', 'Số tiền gốc', 'Đã trả', 'Còn lại', 'Ngày vay', 'Trạng thái', 'Các lần trả', 'Ghi chú']; header(h5);
   debts.forEach((d, i) => {
-    const row = ws5.getRow(8 + i); const [yy, mm, dd] = d.date.split('-').map(Number);
-    row.values = [d.dir === 'lend' ? 'Tôi cho vay' : 'Tôi đi vay', d.person, d.amount, new Date(Date.UTC(yy, mm - 1, dd)), d.paid ? 'Đã trả' : 'Chưa trả', d.note || ''];
-    body(row, i, [3]); row.getCell(4).numFmt = 'dd/mm/yyyy';
-    row.getCell(5).font = { ...font, bold: !d.paid, color: { argb: d.paid ? 'FF888888' : RED } };
+    const r = 8 + i, row = ws5.getRow(r); const [yy, mm, dd] = d.date.split('-').map(Number);
+    const hist = [...(d.payments || [])].sort((a, b) => a.date.localeCompare(b.date)).map((p) => `${dmy(p.date).slice(0, 5)}: ${num(p.amount)}`).join('; ');
+    row.values = [d.dir === 'lend' ? 'Tôi cho vay' : 'Tôi đi vay', d.person, d.amount, paidSum(d), d.paid ? 0 : { formula: `MAX(0,C${r}-D${r})`, result: remain(d) }, new Date(Date.UTC(yy, mm - 1, dd)), d.paid ? 'Đã trả' : paidSum(d) ? 'Đang trả' : 'Chưa trả', hist, d.note || ''];
+    body(row, i, [3, 4, 5]); row.getCell(6).numFmt = 'dd/mm/yyyy';
+    row.getCell(7).font = { ...font, bold: !d.paid, color: { argb: d.paid ? 'FF888888' : RED } };
+    row.getCell(8).alignment = { wrapText: true, vertical: 'top' };
   });
   setup(ws5, false);
 
