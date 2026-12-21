@@ -320,3 +320,6 @@ table.data th { color: var(--text2); font-weight: 600; }
 .debt-bar { height: 5px; background: var(--grid); border-radius: 3px; margin-top: 5px; overflow: hidden; max-width: 200px; }
 .debt-bar i { display: block; height: 100%; background: var(--pos); border-radius: 3px; }
 .banner button + button { margin-left: 6px; }
+.recon-tag { font-size: 13px; font-weight: 600; padding: 4px 9px; border-radius: 8px; white-space: nowrap; }
+.recon-tag.ok { color: var(--pos); background: color-mix(in srgb, var(--pos) 14%, var(--card)); }
+.recon-tag.bad { color: var(--warn-text); background: var(--warn-bg); }
