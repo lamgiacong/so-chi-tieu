@@ -1,7 +1,7 @@
 /* Sổ Chi Tiêu - web app quản lý thu chi cá nhân, lưu dữ liệu trên máy */
 'use strict';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const STORE_KEY = 'chitieu.v1';
 const AUTO_KEY = 'chitieu.autobackup';   // bản sao lưu tự động bên trong app (ghi đè mỗi lần mở)
 const REMIND_DAYS = 10;                  // số ngày nhắc lưu bản sao lưu ra Tệp
@@ -321,6 +321,7 @@ function monthlyRecon() {
   }
   return rows;
 }
+const kyLabel = (r) => `Kỳ ${dmy(r.from).slice(0, 5)} → ${dmy(r.to).slice(0, 5)}` + (r.from.slice(0, 4) !== r.to.slice(0, 4) || r.to.slice(0, 4) !== String(new Date().getFullYear()) ? '/' + r.to.slice(0, 4) : '');
 const reconStatus = (r) => Math.abs(r.diff) < RECON_OK
   ? { ok: true, text: 'Khớp' }
   : { ok: false, text: r.diff > 0 ? `Lệch +${fmt(r.diff)}` : `Lệch −${fmt(-r.diff)}` };
@@ -696,15 +697,15 @@ function pageAssets() {
 
 function reconCard() {
   const rows = monthlyRecon().reverse();
-  if (!rows.length) return `<div class="section-title">Tài sản theo tháng</div><div class="card small muted">Cần số dư của ít nhất 2 tháng để so sánh. Mỗi tháng anh bấm Cập nhật số dư một lần (nên vào cuối tháng).</div>`;
-  return `<div class="section-title">Tài sản theo tháng · đối chiếu thu chi</div>
+  if (!rows.length) return `<div class="section-title">Tài sản theo tháng</div><div class="card small muted">Cần ít nhất 2 lần chốt số dư ở 2 tháng khác nhau để so sánh. Mỗi tháng anh bấm Cập nhật số dư một lần, nên vào ngày lương về (sau khi tiền đã vào tài khoản).</div>`;
+  return `<div class="section-title">Tài sản theo kỳ · đối chiếu thu chi</div>
   <div class="list">${rows.map((r) => {
     const st = reconStatus(r);
-    return `<button class="li" data-act="recon" data-ym="${r.ym}"><span class="grow"><div>${ymLabel(r.ym)}</div>
+    return `<button class="li" data-act="recon" data-ym="${r.ym}"><span class="grow"><div>${kyLabel(r)}</div>
       <div class="sub">Tài sản <b class="${r.assetDelta < 0 ? 'neg' : 'pos'}">${fmtSigned(r.assetDelta)}</b> · Thu − chi ${fmtSigned(r.net)}</div></span>
       <span class="recon-tag ${st.ok ? 'ok' : 'bad'}">${st.ok ? '✓ ' : ''}${st.text}</span></button>`;
   }).join('')}</div>
-  <div class="small muted" style="margin:-4px 6px 12px">Mỗi tháng lấy lần cập nhật số dư cuối cùng trong tháng. Chạm vào tháng để xem chi tiết.</div>`;
+  <div class="small muted" style="margin:-4px 6px 12px">Mỗi kỳ tính từ lần chốt số dư này đến lần chốt sau (mỗi tháng lấy lần cập nhật cuối cùng). Chạm vào kỳ để xem từng khoản.</div>`;
 }
 function openRecon(ym) {
   const r = monthlyRecon().find((x) => x.ym === ym); if (!r) return;
@@ -714,8 +715,8 @@ function openRecon(ym) {
     : r.diff > 0
       ? `<div class="banner"><span>Tài sản tăng <b>nhiều hơn</b> thu chi đã ghi ${fmt(r.diff)}. Có thể do: <b>quên ghi khoản thu</b>, ghi chi bị thừa hoặc ghi trùng, hoặc nhập số dư bị sai.</span></div>`
       : `<div class="banner"><span>Tài sản giảm <b>nhiều hơn</b> thu chi đã ghi ${fmt(-r.diff)}. Có thể do: <b>quên ghi khoản chi</b>, cho vay mà chưa ghi sổ nợ, hoặc nhập số dư bị sai.</span></div>`;
-  openSheet(`<div class="sheet-head"><button data-close>Đóng</button><h3>${ymLabel(r.ym)}</h3><span style="width:40px"></span></div>
-    <div class="small muted" style="margin:0 4px 8px">So sánh số dư ngày ${dmy(r.from)} với ngày ${dmy(r.to)}</div>
+  openSheet(`<div class="sheet-head"><button data-close>Đóng</button><h3>${kyLabel(r)}</h3><span style="width:40px"></span></div>
+    <div class="small muted" style="margin:0 4px 8px">So sánh số dư chốt ngày ${dmy(r.from)} với ngày ${dmy(r.to)}. Thu chi tính các khoản ghi sau ngày ${dmy(r.from).slice(0, 5)} đến hết ngày ${dmy(r.to).slice(0, 5)}.</div>
     ${hint}
     <div class="card">
       <h2>Tài sản thực tế</h2>
@@ -731,9 +732,33 @@ function openRecon(ym) {
       <div class="acc-total"><span>Tài sản lẽ ra thay đổi</span><span class="v">${fmtSigned(r.expected)}</span></div>
     </div>
     <div class="card row between"><b>Chênh lệch</b><b class="${st.ok ? 'pos' : 'neg'}" style="font-size:20px">${st.ok ? '✓ Khớp' : fmtSigned(r.diff)}</b></div>
-    <button class="btn secondary" id="goBook">Xem sổ thu chi ${ymLabel(r.ym).toLowerCase()}</button>`, (sh) => {
-    $('#goBook', sh).addEventListener('click', () => { closeSheet(); ui.month = r.ym; ui.q = ''; ui.bookType = 'all'; ui.bookGroup = ''; setTab('book'); });
+    ${kyLists(r)}`, (sh) => {
+    $$('[data-act="edit-tx"]', sh).forEach((b) => b.addEventListener('click', () => openTx(b.dataset.id)));
+    $$('[data-act="edit-debt"]', sh).forEach((b) => b.addEventListener('click', () => openDebt(b.dataset.id)));
+    $$('[data-kyf]', sh).forEach((b) => b.addEventListener('click', () => {
+      $$('[data-kyf]', sh).forEach((x) => x.classList.toggle('on', x === b));
+      $$('.tx', $('#kyTx', sh)).forEach((t) => { t.style.display = b.dataset.kyf === 'all' || t.dataset.type === b.dataset.kyf ? '' : 'none'; });
+    }));
   });
+}
+// Danh sách từng khoản thu chi và vay nợ trong một kỳ đối chiếu
+function kyLists(r) {
+  const inRange = (date) => date > r.from && date <= r.to;
+  const tx = D.tx.filter((t) => inRange(t.date)).sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
+  const dm = [];
+  for (const d of D.debts) {
+    if (inRange(d.date)) dm.push({ d, date: d.date, amount: d.amount, v: d.dir === 'lend' ? -d.amount : d.amount, text: d.dir === 'lend' ? 'Cho vay' : 'Đi vay' });
+    for (const p of d.payments || []) if (inRange(p.date)) dm.push({ d, date: p.date, amount: p.amount, v: d.dir === 'lend' ? p.amount : -p.amount, text: d.dir === 'lend' ? 'Người ta trả' : 'Tôi trả nợ' });
+  }
+  dm.sort((a, b) => b.date.localeCompare(a.date));
+  const nThu = tx.filter((t) => t.type === 'thu').length;
+  const txHtml = tx.length
+    ? `<div class="seg" style="margin-top:4px"><button class="on" data-kyf="all">Tất cả (${tx.length})</button><button data-kyf="thu">Thu (${nThu})</button><button data-kyf="chi">Chi (${tx.length - nThu})</button></div>
+      <div class="tx-list" id="kyTx">${tx.map((t) => txRow(t).replace('<button class="tx"', `<button class="tx" data-type="${t.type}"`).replace('<div class="t2">', `<div class="t2">${dmy(t.date).slice(0, 5)} · `)).join('')}</div>`
+    : '<div class="card small muted">Chưa ghi khoản thu chi nào trong kỳ này.</div>';
+  const dmHtml = dm.length ? `<div class="section-title">Vay nợ trong kỳ</div><div class="list">${dm.map((x) => `<button class="li" data-act="edit-debt" data-id="${x.d.id}"><span class="grow"><div>${esc(x.d.person)}</div><div class="sub">${dmy(x.date).slice(0, 5)} · ${x.text}</div></span><b class="${x.v < 0 ? 'neg' : 'pos'}">${fmtSigned(x.v)}</b></button>`).join('')}</div>` : '';
+  return `<div class="section-title">Các khoản thu chi trong kỳ</div>${txHtml}${dmHtml}
+    <div class="small muted" style="margin:4px 6px 12px">Chạm vào một khoản để sửa. Thiếu khoản nào thì bấm nút + ở màn hình chính để ghi bổ sung, chọn đúng ngày trong kỳ.</div>`;
 }
 
 /* ================= Cài đặt ================= */
@@ -1222,7 +1247,7 @@ function openExport() {
   const years = [...new Set(D.tx.map((t) => t.date.slice(0, 4)).concat([curYM().slice(0, 4)]))].sort().reverse();
   openSheet(`${sheetHead('Xuất báo cáo Excel', '<button class="strong" id="doExport">Xuất</button>')}
     <div class="field"><label><span>Năm</span><select id="exYear">${years.map((y) => `<option ${y === ui.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
-    <div class="card help">File gồm 6 trang: <b>Tổng quan</b> (thu chi 12 tháng, mục chi lớn nhất), <b>Chi tiết giao dịch</b> (có bộ lọc), <b>Theo danh mục</b> (mục × tháng), <b>Tài sản</b> (lịch sử số dư), <b>Đối chiếu tháng</b> (tài sản so với thu chi) và <b>Sổ nợ</b>.</div>`, (sh) => {
+    <div class="card help">File gồm 6 trang: <b>Tổng quan</b> (thu chi 12 tháng, mục chi lớn nhất), <b>Chi tiết giao dịch</b> (có bộ lọc), <b>Theo danh mục</b> (mục × tháng), <b>Tài sản</b> (lịch sử số dư), <b>Đối chiếu tháng</b> (tài sản so với thu chi theo kỳ chốt) và <b>Sổ nợ</b>.</div>`, (sh) => {
     $('#doExport', sh).addEventListener('click', async (e) => {
       e.target.disabled = true; e.target.textContent = 'Đang tạo...';
       try { await exportXlsx($('#exYear', sh).value); closeSheet(); }
@@ -1396,10 +1421,10 @@ async function exportXlsx(Y) {
 
   // ---- 4b. Đối chiếu tài sản với thu chi theo tháng
   const wsR = wb.addWorksheet('Đối chiếu tháng', { views: [{ showGridLines: false }] });
-  title(wsR, 'ĐỐI CHIẾU TÀI SẢN VỚI THU CHI THEO THÁNG', sub + ' · Mỗi tháng lấy lần cập nhật số dư cuối cùng trong tháng', 11);
+  title(wsR, 'ĐỐI CHIẾU TÀI SẢN VỚI THU CHI THEO KỲ', sub + ' · Mỗi kỳ tính giữa hai lần chốt số dư (mỗi tháng lấy lần cập nhật cuối cùng)', 11);
   wsR.columns = [{ width: 12 }, { width: 23 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 16 }, { width: 16 }, { width: 13 }];
   const hR = wsR.getRow(4);
-  hR.values = ['Tháng', 'Khoảng so sánh', 'Tài sản đầu kỳ', 'Tài sản cuối kỳ', 'Tài sản tăng/giảm', 'Tổng thu', 'Tổng chi', 'Vay, cho vay, trả nợ', 'Lẽ ra thay đổi', 'Chênh lệch', 'Kết quả'];
+  hR.values = ['Tháng chốt', 'Kỳ (ngày chốt số dư)', 'Tài sản đầu kỳ', 'Tài sản cuối kỳ', 'Tài sản tăng/giảm', 'Tổng thu', 'Tổng chi', 'Vay, cho vay, trả nợ', 'Lẽ ra thay đổi', 'Chênh lệch', 'Kết quả'];
   header(hR);
   monthlyRecon().forEach((x, i) => {
     const r = 5 + i, row = wsR.getRow(r);
